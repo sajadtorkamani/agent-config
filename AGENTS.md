@@ -52,7 +52,6 @@ Personal instructions that apply to every project on this machine.
 - After generating a Doctrine migration (e.g. with `make:migration`), delete the boilerplate comments it adds: the `Auto-generated Migration: Please modify to your needs!` class docblock and the `// this up()/down() migration is auto-generated, please modify it to your needs` lines. Give `getDescription()` a real description instead of `''`.
 - Don't escape single quotes inside single-quoted strings — use a double-quoted string instead, e.g. `"You don't have permission"`, not `'You don\'t have permission'`.
 - In `#[Groups([...])]` attributes, put each group on the line directly after the previous one, with no blank lines between them. When adding a group to an existing list, don't add blank lines around it, and remove any blank line between the groups either side of it.
-- Prefer a truthy check over comparing with `null` when the value can't be falsy in any other way, e.g. `if ($invitedFrom)` for a `?\DateTimeImmutable`, not `if ($invitedFrom !== null)`. It's quicker to read. This is safe for nullable objects and arrays of objects. Keep the strict comparison when a falsy value is a real value that would be skipped by mistake: strings (`'0'` and `''`), integers and floats (`0`), booleans and arrays (`[]`), e.g. `if ($search !== '')`, `if ($count !== null)`.
 
 ## Python
 - Always add type hints to functions and variables.
