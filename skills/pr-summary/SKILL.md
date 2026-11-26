@@ -75,39 +75,22 @@ With the chosen base (call it `BASE`):
 Output the description inside a fenced ` ```markdown ` block so the user can copy it in one go.
 Put nothing else inside the fence — no preamble, no "here's your summary".
 
-Write for non-technical readers first, with the technical detail tucked away. Shape it like
-this (keep the blank lines around `<summary>` and before `</details>`, or GitHub won't render the
-markdown inside):
+Keep it concise: a short opening, then only the sections the change needs. No collapsible
+`<details>` toggles. Shape it like this:
 
 ```markdown
-## Summary
+One or two plain-language sentences on what the change does and why, with the ticket link and any
+deploy order (e.g. "deploy the API PR first").
 
-A few plain-language lines on what the change lets people do and why, with the ticket link and
-any deploy order (e.g. "deploy the API PR first").
+## Changes
 
-<details open>
-<summary><strong>What's changing</strong></summary>
+- **Change**: what is different now, with the key files, endpoints or fields where they help a
+  reviewer.
+- **Another change**: ...
 
-### What changes for <users / admins / ...>
+## Notes
 
-- **Behaviour change**: what someone using the app can now do or will now see.
-- **Another behaviour change**: ...
-
-</details>
-
-<details>
-<summary><strong>Implementation details</strong></summary>
-
-#### Area
-
-- How it works: key files, components, endpoints, fields, error codes.
-
-#### Decisions, migrations and tests
-
-- Decisions made, migrations (or "no migration needed"), tests added or changed, cleanup after
-  merging.
-
-</details>
+- Migrations, config or env changes, decisions, follow-ups and cleanup after merging.
 
 ## Related
 
@@ -117,23 +100,21 @@ any deploy order (e.g. "deploy the API PR first").
 
 Guidelines:
 
-- **"What's changing" is non-technical.** Describe behaviour from the user's point of view. No
-  class, component, endpoint or field names there; those go in "Implementation details".
+- **Be brief.** Say each thing once. Leave out anything a reviewer can see at a glance in the
+  diff, and omit `## Notes` when there is nothing to put in it.
+- **Lead with behaviour.** Open with what changes for the people using the app, in plain language,
+  before any technical detail. For a change with no user-facing effect (e.g. a refactor or
+  tooling), say so in the opening line.
 - **Screenshots are optional.** Don't add screenshot placeholders. Only include screenshots the
   user provides, each with a one-line plain-language caption, and never say how they were
   produced (e.g. a temporary Storybook story or sample data).
-- **No user-facing change** (e.g. a refactor or tooling): say so in one line under "What's
-  changing" and put the substance in "Implementation details".
-- **Linked PRs**: when this PR depends on another (e.g. a front-end PR on an API PR), use the
-  same "What's changing" content in both.
-- Don't add a separate "Notes" section. Reviewer notes (migrations, config or env changes,
-  trade-offs, follow-ups, breaking changes) go in "Implementation details".
 - **Group by change, not by commit.** Several commits touching the same thing become one bullet;
   a single commit doing three unrelated things becomes three.
 - Skip noise: formatting-only commits, merge commits, "fix typo", WIP commits squashed into
   later work. Mention them only if they're the substance of the PR.
-- Keep it proportionate: a three-commit branch gets a short summary, a few bullets per toggle and
-  no subheadings, not a templated wall of headings.
+- Keep it proportionate: a three-commit branch gets a sentence and a few bullets, not a templated
+  wall of headings. Use a table instead of bullets when the changes are a list of like items
+  (e.g. packages and versions).
 - Don't claim the code was tested, reviewed, or deployed. Only mention tests the branch adds or
   changes, or that were run in this session.
 - Use the repo's existing PR conventions if they're visible (`gh pr view` on a recent merged PR):
