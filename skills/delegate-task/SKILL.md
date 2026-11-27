@@ -1,6 +1,6 @@
 ---
 name: delegate-task
-description: Take a task end to end in an isolated git worktree and hand back a draft PR — does the work, commits, pushes, opens a draft PR into the branch you choose, assigns it to you, requests you as reviewer, optionally gets AI reviews on it via `request-reviews` (Codex, Copilot, Claude) if you want them, writes the PR description, and offers to check out the PR branches (including related PRs in other repos) locally. Use whenever the user runs /delegate-task, or asks you to do a piece of work "in a worktree" and open a PR for it, or says to go off and build something and come back with a PR to review.
+description: Take a task end to end in an isolated git worktree and hand back a draft PR — does the work, commits, pushes, opens a draft PR into the branch you choose, assigns it to you, requests you as reviewer, optionally gets AI reviews on it via `request-reviews` (Codex, Claude) if you want them, writes the PR description, and offers to check out the PR branches (including related PRs in other repos) locally. Use whenever the user runs /delegate-task, or asks you to do a piece of work "in a worktree" and open a PR for it, or says to go off and build something and come back with a PR to review.
 allowed-tools: AskUserQuestion, Skill, EnterWorktree, ExitWorktree, TodoWrite, Read, Write, Edit, Glob, Grep, Bash
 ---
 
@@ -52,7 +52,7 @@ and isn't interrupted later:
   - Options: the 2–4 most likely bases, best guess first with "(Recommended)". The branch the user
     is currently on is usually a good guess for where similar work lands. Anything else via "Other".
 - AI reviews (if not given):
-  - Question: "Do you want AI code reviews (Codex, Copilot, Claude) on this PR?"
+  - Question: "Do you want AI code reviews (Codex, Claude) on this PR?"
   - Header: `AI reviews`.
   - Options: "Yes (Recommended)" — run `request-reviews` once the PR is open; "No" — skip them.
 
@@ -185,11 +185,11 @@ report reflects what GitHub actually has, not what you asked for.
 Skip this step if the user said no to AI reviews in Step 1.
 
 Invoke the `request-reviews` skill (Skill tool, `skill: request-reviews`) with the PR URL as the
-argument. It asks Codex and Copilot to review and runs Claude's `/code-review` with prefixed
+argument. It asks Codex to review and runs Claude's `/code-review` with prefixed
 comments. Do this **before** leaving the worktree, so Claude's review can read the branch's code,
 not just the diff.
 
-Claude's review starts once Codex and Copilot have posted (up to 15 minutes later) and finishes in
+Claude's review starts once Codex has posted (up to 15 minutes later) and finishes in
 the background after you've handed back; follow `request-reviews`' instructions for running it and
 prefixing its comments when the notifications arrive. Keep the worktree until then — `ExitWorktree`
 with `keep` in Step 7 does.
@@ -265,8 +265,8 @@ Keep it short. The PR description carries the detail.
 - Never force-push, and never mark the PR ready for review — it stays a draft until the user says
   otherwise.
 - Don't merge, don't request review from any human but the user, and don't add any labels
-  unless asked. The AI reviews from `request-reviews` (Codex, Copilot,
-  Claude) are the exception — they go on every delegated PR unless the user said no in Step 1.
+  unless asked. The AI reviews from `request-reviews` (Codex, Claude) are
+  the exception — they go on every delegated PR unless the user said no in Step 1.
 - No Claude attribution or co-author trailers in commits or the PR body. The `🤖 Claude (<model>): ` prefix
   on review comments is deliberate and is the only attribution.
 - If the work fails partway, still report where things stand and leave the worktree in place —

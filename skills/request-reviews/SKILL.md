@@ -1,18 +1,18 @@
 ---
 name: request-reviews
-description: Get AI reviews on a GitHub PR from every reviewer I use — comments `@codex review` for Codex, requests Copilot as a reviewer, and, once those two have posted, runs Claude's `/code-review` with its comments prefixed `🤖 Claude (<model>):` (so they're clearly Claude's even though they post under my name), posts a "no major issues" comment when it finds nothing, and told to skip issues Codex or Copilot already raised. Use when the user runs /request-reviews [pr], asks to get reviews on a PR, or wants the AI reviewers re-run after pushing fixes. Also called by delegate-task.
+description: Get AI reviews on a GitHub PR from every reviewer I use — comments `@codex review` for Codex and, once Codex has posted, runs Claude's `/code-review` with its comments prefixed `🤖 Claude (<model>):` (so they're clearly Claude's even though they post under my name), posts a "no major issues" comment when it finds nothing, and told to skip issues Codex already raised. Use when the user runs /request-reviews [pr], asks to get reviews on a PR, or wants the AI reviewers re-run after pushing fixes. Also called by delegate-task.
 allowed-tools: AskUserQuestion, Skill, Bash, Agent
 ---
 
 # Request reviews
 
-Put every AI reviewer on a PR in one go, so the user opens it to find Codex, Copilot and Claude
-have all had a look. It works on any PR — ones `delegate-task` opened, ones the user opened by
+Put every AI reviewer on a PR in one go, so the user opens it to find Codex and Claude have both
+had a look. It works on any PR — ones `delegate-task` opened, ones the user opened by
 hand — and it's safe to run again after pushing fixes to get a fresh round.
 
-Codex and Copilot are GitHub apps that review independently, so nothing stops them overlapping with
-each other. Claude's review is the one this skill controls, so it runs **last** and is handed a
-compact list of what's already been raised, so it doesn't post the same issue a third time.
+Codex is a GitHub app that reviews independently. Claude's review is the one this skill controls,
+so it runs **last** and is handed a compact list of what's already been raised, so it doesn't post
+the same issue twice.
 
 ## Step 0 — Find the PR
 
@@ -30,7 +30,7 @@ everything below uses them. Use the explicit `<owner>/<repo>` in `gh api` paths 
 directory isn't guaranteed to be the repo.
 
 Record the time now, as the start of this round: `date -u +%Y-%m-%dT%H:%M:%SZ` (call it
-`<round start>`). Step 3 uses it to tell this round's bot reviews from earlier ones.
+`<round start>`). Step 2 uses it to tell this round's bot reviews from earlier ones.
 
 ## Step 0b — Pick a checkout of the PR for Claude's review
 
@@ -55,7 +55,7 @@ user's current checkout.
    git worktree add --detach "$REVIEW_DIR" FETCH_HEAD
    ```
 
-   Remember that this run created it — Step 3 removes it when the review finishes.
+   Remember that this run created it — Step 2 removes it when the review finishes.
 
 If the fetch or `worktree add` fails, say so in one line and fall back to the current checkout as
 the review dir, noting that Claude's review can only fully trust the diff.
@@ -72,36 +72,23 @@ The body has to be exactly that — the app triggers on the mention, and extra p
 stop it firing. If the comment fails, or the Codex app isn't installed on the repo so nothing reacts
 to it, don't retry: say so in one line and move on.
 
-## Step 2 — Copilot
+## Step 2 — Claude
 
-Request Copilot as a reviewer. Automatic Copilot review may skip drafts, so don't rely on it:
-
-```bash
-gh pr edit <url> --add-reviewer @copilot
-```
-
-On a PR Copilot has already reviewed, this re-requests a review. If it fails (older `gh`, or Copilot
-code review not enabled for the repo), don't retry: say so in one line and move on.
-
-## Step 3 — Claude
-
-Run Claude's own review so its findings sit alongside Codex's and Copilot's, without repeating them.
+Run Claude's own review so its findings sit alongside Codex's, without repeating them.
 
 The comments are posted with the user's own GitHub login, so they show up under the user's name.
 To make it obvious they came from Claude, and which model reviewed, every comment this review
 posts must start with the **prefix** `🤖 Claude (<model>): ` — emoji, the word Claude, the model
 in brackets, a colon, a space. `<model>` is the name and version of the model you're running as (e.g.
-`Opus 5.5`, `Sonnet 5.5`, `Fable 5.1`), e.g. `🤖 Claude (Opus 5.5): `. The review agent in 3c inherits your model,
+`Opus 5.5`, `Sonnet 5.5`, `Fable 5.1`), e.g. `🤖 Claude (Opus 5.5): `. The review agent in 2c inherits your model,
 so fill the prefix in yourself before handing it over.
 
-### 3a — Wait for Codex and Copilot
+### 2a — Wait for Codex
 
-Wait only for the reviewers that Steps 1–2 actually triggered. If neither was, skip to 3b straight
-away.
+If Step 1 didn't trigger Codex, skip to 2b straight away.
 
 Otherwise start this as a **background** Bash command (`run_in_background: true`) — it's a cheap
-shell loop, not model work, and the harness re-invokes you when it exits. Drop the check for a
-reviewer that wasn't triggered:
+shell loop, not model work, and the harness re-invokes you when it exits:
 
 ```bash
 since="<round start>"; deadline=$(( $(date +%s) + 900 ))
@@ -112,29 +99,24 @@ codex_done() {
         --jq "[.[] | select(.user.login == \"chatgpt-codex-connector[bot]\" and .created_at >= \"$since\"
                     and (.body | contains(\"codex-pull-request-review-summary\") | not))] | length")" != 0 ]
 }
-copilot_done() {
-  [ "$(gh api "repos/<owner>/<repo>/pulls/<number>/reviews" --paginate \
-        --jq "[.[] | select(.user.login == \"copilot-pull-request-reviewer[bot]\" and .submitted_at >= \"$since\")] | length")" != 0 ]
-}
-until { codex_done && copilot_done; } || [ "$(date +%s)" -ge "$deadline" ]; do sleep 30; done
+until codex_done || [ "$(date +%s)" -ge "$deadline" ]; do sleep 30; done
 codex_done && echo "codex: done" || echo "codex: timed out"
-copilot_done && echo "copilot: done" || echo "copilot: timed out"
 ```
 
 Codex counts as done once it posts a review *or* a top-level comment, since it reports "no major
 issues" and errors as comments rather than reviews. Its "Codex Review Summary" status card doesn't
 count: Codex posts that the moment the review starts, while it still says "Running".
 Run the loop with `bash` (e.g. inside `bash <<'EOF' ... EOF`), not the user's shell: zsh handles
-word splitting differently, and an API error makes a check pass. The 15-minute cap means a reviewer that never
+word splitting differently, and an API error makes a check pass. The 15-minute cap means a Codex review that never
 shows up (app not installed, review failed silently) only delays Claude, never blocks it.
 
-Don't wait in the foreground — go on to Step 4 and report, then continue with 3b when the
+Don't wait in the foreground — go on to Step 3 and report, then continue with 2b when the
 background command finishes.
 
-### 3b — Collect what's already been raised
+### 2b — Collect what's already been raised
 
 Fetch the PR's **unresolved** inline review threads in one compact listing — first comment of each,
-truncated. This covers Codex's and Copilot's comments from this round, plus anything still open from
+truncated. This covers Codex's comments from this round, plus anything still open from
 earlier rounds (including Claude's own), so a re-run after pushing fixes doesn't re-raise those
 either:
 
@@ -151,9 +133,9 @@ gh api graphql -F owner=<owner> -F repo=<repo> -F number=<number> -f query='
 ```
 
 The truncation keeps this to a few thousand tokens at most; don't fetch full bodies. If the
-listing is empty, run 3c without the dedupe instruction.
+listing is empty, run 2c without the dedupe instruction.
 
-### 3c — Run the review
+### 2c — Run the review
 
 1. Record the time just before launching, for step 3: `date -u +%Y-%m-%dT%H:%M:%SZ`. Also
    record the commit being reviewed, for the "no issues" comment in step 3:
@@ -178,7 +160,7 @@ listing is empty, run 3c without the dedupe instruction.
      every `gh` command (e.g. `gh pr diff <url>`) so it can't resolve to another repo.
    - These unresolved comments are already on the PR (some may be the author's own notes
      rather than issues):
-     <the 3b listing, one per line>
+     <the 2b listing, one per line>
      Review the whole PR as normal, but don't post a finding with the same root cause as one
      of these, even if it's on a different line or worded differently. Only skip it when
      you're confident it's the same issue; if unsure, post it. A finding about the same code
@@ -189,7 +171,7 @@ listing is empty, run 3c without the dedupe instruction.
    even to add a missing prefix: your caller does that.
    ```
 
-   Leave out the "already on the PR" rule when the 3b listing is empty. Always pass the level
+   Leave out the "already on the PR" rule when the 2b listing is empty. Always pass the level
    explicitly, as above — without one, the review reuses whatever level the user last typed, so
    reviews would get inconsistent depth. Always pass `--max-findings all` too — without it the
    review caps how many findings it reports, and a real bug can be dropped behind lower-value
@@ -242,11 +224,11 @@ listing is empty, run 3c without the dedupe instruction.
 If the review fails, say so in one line (and don't post the "no issues" comment), remove the
 temporary worktree if there is one, and move on — don't retry.
 
-## Step 4 — Report
+## Step 3 — Report
 
-Report right after starting the 3a wait — don't hold the report until Claude's review runs. One
-short line per reviewer: Codex comment posted, Copilot requested, Claude's review queued to run once
-they've posted (up to 15 minutes) — or what failed for each. Say which checkout Claude's review will
+Report right after starting the 2a wait — don't hold the report until Claude's review runs. One
+short line per reviewer: Codex comment posted, Claude's review queued to run once Codex has posted
+(up to 15 minutes) — or what failed for each. Say which checkout Claude's review will
 read (current checkout, existing worktree, or a temporary one at the PR head).
 
 When Claude's review finishes, add one line saying how many findings it posted and how many it
@@ -262,5 +244,4 @@ report.
 - Never check out a branch in the user's current checkout. Only remove the worktree this run created.
 - Only edit comments that Claude's review posted in this run. Never edit anyone else's comments, or
   the user's own from before the run.
-- Dedupe by having Claude skip findings, never by hiding, resolving or editing Codex's or Copilot's
-  comments.
+- Dedupe by having Claude skip findings, never by hiding, resolving or editing Codex's comments.
