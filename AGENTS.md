@@ -4,6 +4,7 @@ Personal instructions that apply to every project on this machine.
 
 ## General coding style
 - Prefer longer descriptive names for variables, functions, etc over shorter, cryptic names. Avoid single-letter variable names.
+- Order functions and methods by the Stepdown Rule from Clean Code, so a file reads top to bottom like a story: put a caller above the functions it calls, and keep each callee close below its first caller. Higher-level code goes at the top and lower-level helpers further down. In a React file, the component comes first and the helpers it uses come after it. When a project linter or convention sets a different member order (e.g. php-cs-fixer's `ordered_class_elements`, or public methods before private ones), follow that and apply the Stepdown Rule within it. Don't reorder existing code just to apply this; only follow it for code you add or are already restructuring.
 
 ## Pull requests
 
