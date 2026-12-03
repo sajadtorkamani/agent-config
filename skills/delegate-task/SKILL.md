@@ -185,14 +185,14 @@ report reflects what GitHub actually has, not what you asked for.
 Skip this step if the user said no to AI reviews in Step 1.
 
 Invoke the `request-reviews` skill (Skill tool, `skill: request-reviews`) with the PR URL as the
-argument. It asks Codex to review and runs Claude's `/code-review` with prefixed
-comments. Do this **before** leaving the worktree, so Claude's review can read the branch's code,
-not just the diff.
+argument. It runs Codex's review and Claude's `/code-review` with prefixed comments, then has a
+judge reply to each finding with a verdict. Do this **before** leaving the worktree, so the
+reviewers and the judge can read the branch's code, not just the diff.
 
-Claude's review starts once Codex has posted (up to 15 minutes later) and finishes in
-the background after you've handed back; follow `request-reviews`' instructions for running it and
-prefixing its comments when the notifications arrive. Keep the worktree until then — `ExitWorktree`
-with `keep` in Step 7 does.
+The stages run one after another in the background and finish after you've handed back; follow
+`request-reviews`' instructions for each one (posting Codex's findings, prefixing Claude's
+comments, posting the judge's verdicts) when the notifications arrive. Keep the worktree until
+the judge has finished — `ExitWorktree` with `keep` in Step 7 does.
 
 ## Step 7 — Hand back
 
@@ -265,9 +265,9 @@ Keep it short. The PR description carries the detail.
 - Never force-push, and never mark the PR ready for review — it stays a draft until the user says
   otherwise.
 - Don't merge, don't request review from any human but the user, and don't add any labels
-  unless asked. The AI reviews from `request-reviews` (Codex, Claude) are
+  unless asked. The AI reviews from `request-reviews` (Codex, Claude, and the judge's verdicts) are
   the exception — they go on every delegated PR unless the user said no in Step 1.
-- No Claude attribution or co-author trailers in commits or the PR body. The `🤖 Claude (<model>): ` prefix
-  on review comments is deliberate and is the only attribution.
+- No Claude attribution or co-author trailers in commits or the PR body. The prefixes `request-reviews`
+  puts on review comments and verdicts are deliberate and are the only attribution.
 - If the work fails partway, still report where things stand and leave the worktree in place —
   half-finished work the user can inspect beats a silent rollback.

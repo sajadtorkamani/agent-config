@@ -20,6 +20,8 @@ Personal instructions that apply to every project on this machine.
     and then `_Claude Code on behalf of Sajad_` (italic).
   - Every other comment (PR comments, review comments, issue comments): prefix
     it with `🤖 Claude (<model>): `, e.g. `🤖 Claude (Opus 5.5): Looks good.`.
+  - The `request-reviews` skill is the exception: it sets its own prefixes for
+    the reviewers' comments and the judge's replies. Follow the skill there.
 
 ## React
 - Always write in TypeScript instead of plain JavaScript where possible and ensure it aligns with the project's tsconfig.json.
