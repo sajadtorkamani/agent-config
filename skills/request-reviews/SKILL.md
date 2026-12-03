@@ -167,6 +167,11 @@ that best shows the problem (a line the diff adds or changes where possible), a 
 a body that says what goes wrong, with a concrete example, and how to fix it. Return an empty
 findings list if there is nothing worth raising. Don't change any files.
 
+The title and body are posted as GitHub markdown. Wrap every piece of code or file name in
+backticks: file names and paths (with any `:line`), class, function, method, property and
+variable names, routes, database tables and columns, commands, config keys and literal values,
+e.g. `ReferralVoter.php:263`, `hasSigningCodeIfRequired()`, `section7216ConsentDuration`.
+
 These comments are already on the PR. Don't report a finding with the same root cause as one of
 them, even on a different line or worded differently:
 <the already-raised listing, one per line>
@@ -264,6 +269,10 @@ Run this once Step 1 has finished, whatever its outcome.
    Rules for the review, which take precedence over the skill's own defaults:
    - Start every comment you post on the PR with "<Claude reviewer prefix>"
      (e.g. "🤖 Claude reviewer (Fable 5.2): ").
+   - Format every piece of code or file name in a comment as code, in backticks: file names
+     and paths (with any `:line`), class, function, method, property and variable names,
+     routes, database tables and columns, commands, config keys and literal values, e.g.
+     `ReferralVoter.php:263`, `hasSigningCodeIfRequired()`, `section7216ConsentDuration`.
    - The PR's code is checked out at <review dir>. Read it from there, not from your current
      working directory: open files by their absolute paths under it, run git and other
      commands with `cd <review dir> &&` or `git -C <review dir>`, and pass the full PR URL to
@@ -408,6 +417,11 @@ give:
   Use "Your call" for "unsure" and whenever the right answer is a product or trade-off decision.
 - reason: one or two sentences saying what you checked and found, citing the code as
   `path:line`. For "invalid", say exactly why the claim is wrong.
+  The reason is posted as GitHub markdown: wrap every piece of code or file name in backticks,
+  including the `path:line` citations, class, function, method, property and variable names,
+  routes, database tables and columns, commands and literal values, e.g.
+  "`ReferralVoter` returns true before `hasSigningCodeIfRequired()` is reached
+  (`src/Security/Voter/Custom/ReferralVoter.php:220-229`)".
 
 Write the verdicts to <run dir>/verdicts.json as a JSON list with one entry per finding, in the
 same order: {"id": <id>, "category": "...", "severity": <1-5 or null>, "action": "...",
