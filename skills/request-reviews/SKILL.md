@@ -1,6 +1,6 @@
 ---
 name: request-reviews
-description: Get AI reviews on a GitHub PR from every reviewer I use, then have a judge triage them — runs Codex through its CLI and posts its findings as inline comments prefixed `🤖 Codex reviewer (<model>):`, runs Claude's `/code-review` with comments prefixed `🤖 Claude reviewer (<model>):` (told to skip issues already raised), then has a Claude Opus judge reply to every AI finding with `👨🏻‍⚖️ Claude judge (<model>):` giving a category (verified, pre-existing, invalid, unsure), a 1-5 severity and a suggested action. Posts a "no major issues" comment when a reviewer finds nothing. Use when the user runs /request-reviews [pr], asks to get reviews on a PR, or wants the AI reviewers re-run after pushing fixes. Also called by delegate-task.
+description: Get AI reviews on a GitHub PR from every reviewer I use, then have a judge triage them — runs Codex through its CLI and posts its findings as inline comments prefixed `🤖 Codex reviewer (<model>):`, runs Gemini through the Antigravity CLI (`agy`) with comments prefixed `🤖 Gemini reviewer (<model>):`, runs Claude's `/code-review` with comments prefixed `🤖 Claude reviewer (<model>):` (told to skip issues already raised), then has a Claude Opus judge reply to every AI finding with `👨🏻‍⚖️ Claude judge (<model>):` giving a category (verified, pre-existing, invalid, unsure), a 1-5 severity and a suggested action. Posts a "no major issues" comment when a reviewer finds nothing. Use when the user runs /request-reviews [pr], asks to get reviews on a PR, or wants the AI reviewers re-run after pushing fixes. Also called by delegate-task.
 allowed-tools: AskUserQuestion, Skill, Bash, Agent, Read
 ---
 
@@ -13,28 +13,32 @@ opened by hand — and it's safe to run again after pushing fixes to get a fresh
 The round runs in this order, each stage in the background:
 
 1. **Codex reviewer** — the Codex CLI reviews the PR's code and the skill posts its findings.
-2. **Claude reviewer** — Claude's `/code-review`, told what is already on the PR so it doesn't
+2. **Gemini reviewer** — the Antigravity CLI (`agy`) reviews the PR's diff and code, told what is
+   already on the PR, and the skill posts its findings.
+3. **Claude reviewer** — Claude's `/code-review`, told what is already on the PR so it doesn't
    repeat it.
-3. **Claude judge** — a Claude Opus agent checks every AI finding against the code and the skill
+4. **Claude judge** — a Claude Opus agent checks every AI finding against the code and the skill
    posts its verdict as a reply in each thread.
 
 All comments are posted with the user's own GitHub login, so each one starts with a prefix saying
-who really wrote it. Work the three out once, at the start, and reuse them:
+who really wrote it. Work the four out once, at the start, and reuse them:
 
 | Who | Prefix | `<model>` is |
 | --- | --- | --- |
 | Codex reviewer | `🤖 Codex reviewer (<model>): ` | the Codex model used (Step 1a) |
+| Gemini reviewer | `🤖 Gemini reviewer (<model>): ` | the Gemini model used (Step 2a), e.g. `Gemini 4 Hydrogen` |
 | Claude reviewer | `🤖 Claude reviewer (<model>): ` | the Fable model the review agent runs as, e.g. `Fable 5.2` |
 | Claude judge | `👨🏻‍⚖️ Claude judge (<model>): ` | the Opus model the judge agent runs as, e.g. `Opus 5.5` |
 
 Never hard-code a model version: use whichever model actually did the work.
 
-The three stages deliberately use different models, so each is a real second opinion, and each
+The four stages deliberately use different models, so each is a real second opinion, and each
 runs at high effort because a review is worth a few extra minutes:
 
 | Stage | Model | Effort |
 | --- | --- | --- |
 | Codex reviewer | the user's Codex default | `high` reasoning effort, for this run only |
+| Gemini reviewer | the first `-high` model `agy models` lists | `high`, as part of the model id |
 | Claude reviewer | the latest Claude Fable, whatever model the session is on | `high` review level |
 | Claude judge | the latest Claude Opus | `high` |
 
@@ -57,7 +61,7 @@ Create a directory for this run's working files, outside the repo: `RUN_DIR="$(m
 
 ## Step 0b — Pick a checkout of the PR
 
-Both reviewers and the judge read the PR's code from local files. Against the wrong branch they
+The reviewers and the judge read the PR's code from local files. Against the wrong branch they
 miss bugs and flag code that does exist on the PR as missing. So pick a checkout that has the PR's
 code — the first of these that applies — and call its absolute path the **review dir**. Never
 switch branches in, or otherwise touch, the user's current checkout.
@@ -78,7 +82,7 @@ switch branches in, or otherwise touch, the user's current checkout.
    git worktree add --detach "$REVIEW_DIR" FETCH_HEAD
    ```
 
-   Remember that this run created it — Step 3 removes it once the judge has finished.
+   Remember that this run created it — Step 4 removes it once the judge has finished.
 
 If the fetch or `worktree add` fails, say so in one line and fall back to the current checkout as
 the review dir, noting that the reviews can only fully trust the diff.
@@ -104,8 +108,8 @@ gh api graphql -F owner=<owner> -F repo=<repo> -F number=<number> -f query='
 ```
 
 The truncation keeps this to a few thousand tokens at most; don't fetch full bodies. Call the
-result the **already-raised listing**. Step 1 uses it as it is now; Step 2 fetches it again, so it
-includes what Codex posted.
+result the **already-raised listing**. Step 1 uses it as it is now; Steps 2 and 3 each fetch it
+again, so it includes what the reviewers before them posted.
 
 ## Step 1 — Codex reviewer
 
@@ -180,7 +184,7 @@ them, even on a different line or worded differently:
 Leave out the last paragraph when the listing is empty.
 
 Start the review as a **background** Bash command (`run_in_background: true`); the harness
-re-invokes you when it exits. Go on to Step 4 and report now — don't wait in the foreground.
+re-invokes you when it exits. Go on to Step 5 and report now — don't wait in the foreground.
 
 ```bash
 cd "<review dir>" && git fetch -q origin "<base>" &&
@@ -246,11 +250,131 @@ findings weren't posted.
 - **Failed** (non-zero exit, or no valid JSON): say so in one line, quoting the last lines of
   `codex.log`, and move on to Step 2. Don't retry, and don't post the "no issues" comment.
 
-## Step 2 — Claude reviewer
+## Step 2 — Gemini reviewer
 
-Run this once Step 1 has finished, whatever its outcome.
+Run this once Step 1 has finished, whatever its outcome. Gemini runs through the Antigravity CLI
+(`agy`), which replaced Gemini CLI for personal Google accounts.
 
-1. Fetch the already-raised listing again (Step 0c), so it now includes Codex's findings.
+### 2a — Check the Antigravity CLI
+
+```bash
+command -v agy && agy models
+```
+
+If `agy` isn't installed, or `agy models` fails (not signed in: the user can fix it by running
+`agy` once and signing in), say so in one line and go straight to Step 3. Don't fall back to
+`gemini` or anything else.
+
+`agy models` prints one model per line as `<id><tab><name>`, with the effort level as part of
+both, e.g. `gemini-4-hydrogen-high` and `Gemini 4 Hydrogen (High)`. Use the first one whose id
+ends in `-high`:
+
+```bash
+agy models 2>/dev/null | awk -F'\t' '$1 ~ /-high$/ { print; exit }'
+```
+
+Pass its id with `--model` in 2b, and use its name without the effort level in the Gemini
+reviewer prefix (`🤖 Gemini reviewer (Gemini 4 Hydrogen): `). Don't pick another model unless the
+user asks for one.
+
+### 2b — Run the review
+
+Fetch the already-raised listing again (Step 0c), so it now includes Codex's findings. If Step 1
+didn't write `codex-schema.json` (it was skipped at 1a), write it now: Gemini's findings come
+back in the same shape.
+
+Write `gemini-prompt.txt` to the run dir, filled in:
+
+```text
+Review the changes on the current branch against its base branch. The diff is in the file
+<run dir>/gemini/pr.diff - read it first. Then read the surrounding code in the current directory
+(callers, helpers, config, tests) as needed before reporting anything.
+
+You are in a read-only mode: shell commands are blocked and trying one ends the run with no
+output, so use only your file read and search tools.
+
+Report bugs and risks a careful reviewer would want fixed before merge: wrong behaviour, missed
+edge cases, security or permission gaps, data loss, broken migrations, and tests that don't test
+what they claim. Skip style nits and anything a linter or formatter would catch. Follow the
+project's own rules in AGENTS.md and CLAUDE.md files where they exist.
+
+For each finding give the repo-relative file, the 1-indexed line in the new version of the file
+that best shows the problem (a line the diff adds or changes where possible), a short title, and
+a body that says what goes wrong, with a concrete example, and how to fix it. Return an empty
+findings list if there is nothing worth raising.
+
+The title and body are posted as GitHub markdown. Wrap every piece of code or file name in
+backticks: file names and paths (with any `:line`), class, function, method, property and
+variable names, routes, database tables and columns, commands, config keys and literal values,
+e.g. `ReferralVoter.php:263`, `hasSigningCodeIfRequired()`, `section7216ConsentDuration`.
+
+These comments are already on the PR (ones marked "[judged invalid]" were checked and ruled
+out). Don't report a finding with the same root cause as one of them, even on a different line
+or worded differently:
+<the already-raised listing, one per line>
+```
+
+Leave out the last paragraph when the listing is empty.
+
+Start the review as a **background** Bash command (`run_in_background: true`), as in Step 1b:
+
+```bash
+cd "<review dir>" && git fetch -q origin "<base>" && mkdir -p "<run dir>/gemini" &&
+  git diff "origin/<base>...HEAD" > "<run dir>/gemini/pr.diff" &&
+  agy --mode plan --model "<gemini model id>" --print-timeout 30m \
+    --output-format json --json-schema "<run dir>/codex-schema.json" --add-dir "<run dir>/gemini" \
+    -p "$(cat "<run dir>/gemini-prompt.txt")" > "<run dir>/gemini-out.json" 2> "<run dir>/gemini.log"
+echo "agy exit: $?"
+jq -e '{findings: .structured_output.findings} | select(.findings | type == "array")' \
+  "<run dir>/gemini-out.json" > "<run dir>/gemini-findings.json"
+echo "findings json: $?"
+```
+
+Why it's shaped this way:
+
+- `--mode plan` is what keeps Gemini read-only. Without it, a headless `agy` can edit files and
+  run any command the user's `agy` settings allow (which may include `gh`). Never drop it, and
+  never pass `--dangerously-skip-permissions` or a `--settings` allow rule.
+- Plan mode blocks every shell command, `git` included, and one blocked command ends the run
+  with no output. So the skill writes the diff to a file and the prompt tells Gemini not to try.
+- `--add-dir` points at a folder holding only the diff, not the whole run dir, so Gemini can't
+  read Codex's findings.
+- `-p` must come last, with the prompt as its value: it takes the next argument as the prompt.
+- `agy` exits 0 even when it produced nothing, so the `jq` line is the real success check. The
+  findings are under `structured_output` in `gemini-out.json`.
+
+### 2c — Post the findings
+
+When both exit codes are 0, post the findings with the script from Step 1c, changing only these
+two lines:
+
+```bash
+findings="<run dir>/gemini-findings.json"
+prefix="🤖 Gemini reviewer (<gemini model>): "
+```
+
+### 2d — No findings, or a failed run
+
+- **No findings** (an empty list): say so on the PR with a top-level comment
+  (`gh pr comment <url> --body-file -`):
+
+  ```markdown
+  🤖 Gemini reviewer (<gemini model>) Review: Didn't find any major issues.
+
+  **Reviewed commit:** `<first 10 characters of head sha>`
+  ```
+
+- **Failed** (either exit code is non-zero): say so in one line, quoting the last lines of
+  `gemini.log` and any `denied_actions` in `gemini-out.json`, and move on to Step 3. Don't
+  retry, and don't post the "no issues" comment. A run that hit the free tier's weekly quota
+  fails this way too.
+
+## Step 3 — Claude reviewer
+
+Run this once Step 2 has finished, whatever its outcome.
+
+1. Fetch the already-raised listing again (Step 0c), so it now includes Codex's and Gemini's
+   findings.
 2. Record the time just before launching, for step 4 below: `date -u +%Y-%m-%dT%H:%M:%SZ`.
 3. Launch the review through the **Agent tool** (`subagent_type: "general-purpose"`,
    `model: "fable"`, description e.g. `Claude review of PR <number>`), not by invoking
@@ -331,15 +455,15 @@ Run this once Step 1 has finished, whatever its outcome.
    failed.
 
 If the review fails, say so in one line (and don't post the "no issues" comment), and move on to
-Step 3 — don't retry.
+Step 4 — don't retry.
 
-## Step 3 — Claude judge
+## Step 4 — Claude judge
 
-Run this once Step 2 has finished, whatever its outcome. The judge is a second opinion on the
+Run this once Step 3 has finished, whatever its outcome. The judge is a second opinion on the
 reviewers, so it runs as a different agent with a fresh context, checks every finding against the
 code, and only reads — the skill posts its verdicts.
 
-### 3a — Collect the findings to judge
+### 4a — Collect the findings to judge
 
 Fetch every review thread with its comments, and write the ones to judge to
 `<run dir>/findings.json`:
@@ -354,7 +478,7 @@ gh api graphql -F owner=<owner> -F repo=<repo> -F number=<number> -f query='
          | .comments.nodes[0] as $first
          | select(.isResolved | not)
          | select(($first.author.login | startswith("chatgpt-codex-connector"))
-                  or ($first.body | test("^🤖 (Codex reviewer|Claude reviewer|Claude) \\(")))
+                  or ($first.body | test("^🤖 (Codex reviewer|Gemini reviewer|Claude reviewer|Claude) \\(")))
          | select(any(.comments.nodes[]; .body | contains("Claude judge (")) | not)
          | {id: $first.databaseId, path, line: (.line // .originalLine), body: $first.body}]' \
   > "<run dir>/findings.json"
@@ -370,13 +494,13 @@ That keeps a thread only when all of these hold:
 - **It's unresolved.**
 - **The judge hasn't replied yet**, so a re-run only judges new findings.
 
-Findings Step 1c had to post as top-level PR comments (file not in the diff) aren't in review
+Findings Step 1c or 2c had to post as top-level PR comments (file not in the diff) aren't in review
 threads: add each of this round's to `findings.json` by hand, with the comment's id and
 `"top_level": true`.
 
-If there is nothing to judge, skip to 3d.
+If there is nothing to judge, skip to 4d.
 
-### 3b — Run the judge
+### 4b — Run the judge
 
 Launch it through the **Agent tool** with `subagent_type: "general-purpose"`, `model: "opus"`
 (the latest Claude Opus) and `effort: "high"`, description e.g. `Judge findings on PR <number>`. The judge prefix uses
@@ -430,7 +554,7 @@ same order: {"id": <id>, "category": "...", "severity": <1-5 or null>, "action":
 
 It runs in the background; its result arrives as a task notification.
 
-### 3c — Post the verdicts
+### 4c — Post the verdicts
 
 When the judge finishes, read `verdicts.json` (it's compact) and post one reply per finding, in
 the finding's own thread. Every reply has the same shape, so the user can scan them:
@@ -480,20 +604,20 @@ tell the user which findings have no verdict rather than moving on silently.
 The judge never resolves a thread, and never edits or hides a reviewer's comment — not even one
 it rules invalid. Resolving is the user's call.
 
-### 3d — Clean up
+### 4d — Clean up
 
 If Step 0b created a temporary worktree, remove it now:
 `git worktree remove --force "$REVIEW_DIR"`. Never remove the user's checkout or a worktree that
 already existed. If the judge fails, say so in one line, clean up, and don't retry.
 
-## Step 4 — Report
+## Step 5 — Report
 
 Report right after starting Step 1's background command — don't hold the report until the round
-finishes. One short line per stage: Codex review running (and with which model), Claude's review and the judge queued behind it — or what failed. Say which checkout
+finishes. One short line per stage: Codex review running (and with which model), Gemini's review, Claude's review and the judge queued behind it — or what failed. Say which checkout
 they read (current checkout, existing worktree, or a temporary one at the PR head).
 
-Add a line as each stage finishes: how many findings Codex posted, how many Claude posted and how
-many it skipped as already raised — or that a reviewer found none and the "no issues" comment
+Add a line as each stage finishes: how many findings Codex posted, how many Gemini posted, how
+many Claude posted and how many it skipped as already raised — or that a reviewer found none and the "no issues" comment
 went up.
 
 When the judge finishes, show the verdicts here in the conversation (not on the PR) as a table

@@ -1,6 +1,6 @@
 ---
 name: delegate-task
-description: Take a task end to end in an isolated git worktree and hand back a draft PR — does the work, commits, pushes, opens a draft PR into the branch you choose, assigns it to you, requests you as reviewer, optionally gets AI reviews on it via `request-reviews` (Codex, Claude) if you want them, writes the PR description, and offers to check out the PR branches (including related PRs in other repos) locally. Use whenever the user runs /delegate-task, or asks you to do a piece of work "in a worktree" and open a PR for it, or says to go off and build something and come back with a PR to review.
+description: Take a task end to end in an isolated git worktree and hand back a draft PR — does the work, commits, pushes, opens a draft PR into the branch you choose, assigns it to you, requests you as reviewer, optionally gets AI reviews on it via `request-reviews` (Codex, Gemini, Claude) if you want them, writes the PR description, and offers to check out the PR branches (including related PRs in other repos) locally. Use whenever the user runs /delegate-task, or asks you to do a piece of work "in a worktree" and open a PR for it, or says to go off and build something and come back with a PR to review.
 allowed-tools: AskUserQuestion, Skill, EnterWorktree, ExitWorktree, TodoWrite, Read, Write, Edit, Glob, Grep, Bash
 ---
 
@@ -52,7 +52,7 @@ and isn't interrupted later:
   - Options: the 2–4 most likely bases, best guess first with "(Recommended)". The branch the user
     is currently on is usually a good guess for where similar work lands. Anything else via "Other".
 - AI reviews (if not given):
-  - Question: "Do you want AI code reviews (Codex, Claude) on this PR?"
+  - Question: "Do you want AI code reviews (Codex, Gemini, Claude) on this PR?"
   - Header: `AI reviews`.
   - Options: "Yes (Recommended)" — run `request-reviews` once the PR is open; "No" — skip them.
 
@@ -185,13 +185,13 @@ report reflects what GitHub actually has, not what you asked for.
 Skip this step if the user said no to AI reviews in Step 1.
 
 Invoke the `request-reviews` skill (Skill tool, `skill: request-reviews`) with the PR URL as the
-argument. It runs Codex's review and Claude's `/code-review` with prefixed comments, then has a
+argument. It runs Codex's review, Gemini's review and Claude's `/code-review` with prefixed comments, then has a
 judge reply to each finding with a verdict. Do this **before** leaving the worktree, so the
 reviewers and the judge can read the branch's code, not just the diff.
 
 The stages run one after another in the background and finish after you've handed back; follow
-`request-reviews`' instructions for each one (posting Codex's findings, prefixing Claude's
-comments, posting the judge's verdicts) when the notifications arrive. Keep the worktree until
+`request-reviews`' instructions for each one (posting Codex's and Gemini's findings, prefixing
+Claude's comments, posting the judge's verdicts) when the notifications arrive. Keep the worktree until
 the judge has finished — `ExitWorktree` with `keep` in Step 7 does.
 
 ## Step 7 — Hand back
@@ -265,7 +265,7 @@ Keep it short. The PR description carries the detail.
 - Never force-push, and never mark the PR ready for review — it stays a draft until the user says
   otherwise.
 - Don't merge, don't request review from any human but the user, and don't add any labels
-  unless asked. The AI reviews from `request-reviews` (Codex, Claude, and the judge's verdicts) are
+  unless asked. The AI reviews from `request-reviews` (Codex, Gemini, Claude, and the judge's verdicts) are
   the exception — they go on every delegated PR unless the user said no in Step 1.
 - No Claude attribution or co-author trailers in commits or the PR body. The prefixes `request-reviews`
   puts on review comments and verdicts are deliberate and are the only attribution.
